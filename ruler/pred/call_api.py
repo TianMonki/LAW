@@ -62,6 +62,7 @@ parser = argparse.ArgumentParser()
 # Data
 parser.add_argument("--data_dir", type=Path, required=True, help='path to load the dataset jsonl files')
 parser.add_argument("--save_dir", type=Path, required=True, help='path to save the prediction jsonl files')
+parser.add_argument("--overwrite", action="store_true", help="Regenerate predictions instead of resuming by index")
 parser.add_argument("--benchmark", type=str, default='synthetic', help='Options: [synthetic]')
 parser.add_argument("--task", type=str, required=True, help='Options: tasks in benchmark')
 parser.add_argument("--subset", type=str, default='validation', help='Options: validation or test')
@@ -156,6 +157,7 @@ def get_llm(tokens_to_generate):
             model_full_name=args.model_name,
             max_seq_length=args.max_seq_length,
             do_sample=args.temperature > 0,
+            num_beams=1,
             repetition_penalty=1,
             temperature=args.temperature,
             top_k=args.top_k,
@@ -216,7 +218,7 @@ def main():
     pred_file.parent.mkdir(parents=True, exist_ok=True)
 
     # Load data
-    if os.path.exists(pred_file):
+    if not args.overwrite and os.path.exists(pred_file):
         pred_index = [sample['index'] for sample in read_manifest(pred_file)]
         data = [sample for sample in read_manifest(task_file) if sample['index'] not in pred_index]
     else:
@@ -247,7 +249,7 @@ def main():
     threads = []
     outputs_parallel = [{} for _ in range(len(data))]
     # setting buffering=1 to force to dump the output after every line, so that we can see intermediate generations
-    with open(pred_file, 'at', encoding="utf-8", buffering=1) as fout:
+    with open(pred_file, 'wt' if args.overwrite else 'at', encoding="utf-8", buffering=1) as fout:
         for idx, data_point in tqdm(enumerate(data), total=len(data)):
             thread = threading.Thread(
                 target=get_output,

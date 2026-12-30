@@ -33,7 +33,7 @@ def main():
 
     print(f"Scored records: {total}, selected: {len(selected)}, written: {written}")
     if written != len(selected):
-        print("[Warning] Some selected data_id values were not found in --file_path.")
+        raise ValueError(f"Expected {len(selected)} selected records, but wrote {written}.")
 
 if __name__ == '__main__':
     main()

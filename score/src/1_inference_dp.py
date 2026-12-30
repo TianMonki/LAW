@@ -9,10 +9,10 @@ import jsonlines
 from accelerate import Accelerator
 
 # LAW scoring Q = T * U for both stages, using the first decoder layer of the frozen scorer.
-#   Stage I : intact 8K source documents ("content" text),        --max_length 8192  -> k_s = 2048
+#   Stage I : intact 8K source documents (stored "input_ids"),   --max_length 8192  -> k_s = 2048
 #   Stage II: woven 64K sequences ("input_ids" from data_main.py), --max_length 65536 -> k_l = 16384
 # k = n // margin with margin = 4. The training model (LLaMA-3 8B) and the scorer (LLaMA-3.1 70B)
-# share one tokenizer, so Stage II scores the stored input_ids directly.
+# share one tokenizer, so both stages score the stored input_ids directly.
 # Each output line: {"data_id", "T", "U", "Q"}.
 
 
@@ -28,24 +28,16 @@ def inference(data_id, input_ids, attention_mask, model):
     return output
 
 def process_batch(batch, llm_tokenizer, max_length):
-    if 'content' in batch[0]:
-        # add_special_tokens=True inserts a single BOS token.
-        tokens = llm_tokenizer(
-            [data['content'] for data in batch],
-            add_special_tokens=True,
-            padding='max_length',
-            truncation=True,
-            max_length=max_length,
-            return_tensors='pt'
-        )
-    else:
-        tokens = llm_tokenizer.pad(
-            [{"input_ids": data['input_ids'][:max_length]} for data in batch],
-            padding='max_length',
-            max_length=max_length,
-            return_tensors='pt',
-            return_attention_mask=True
-        )
+    records = []
+    for data in batch:
+        ids = data.get('input_ids')
+        if ids is None:  # Older source records only stored text.
+            ids = llm_tokenizer.encode(data['content'], add_special_tokens=False)
+        records.append({"input_ids": ids[:max_length]})
+    tokens = llm_tokenizer.pad(
+        records, padding='max_length', max_length=max_length,
+        return_tensors='pt', return_attention_mask=True
+    )
     return tokens["input_ids"], tokens['attention_mask']
 
 def process_file(data_list, llm_tokenizer, model, batch_size, max_length, output_file, device):

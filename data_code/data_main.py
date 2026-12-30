@@ -7,49 +7,24 @@ from transformers import AutoTokenizer
 import argparse
 
 # LAW synthesis G: order-preserving weaving (Eq. 2 of the paper).
-# Input : Stage I selected 8K source documents D* of one domain ("content" + "data_id").
+# Input : Stage I selected 8K source documents D* of one domain ("input_ids" + "data_id").
 # Output: candidate pool W of 64K sequences ("data_id" + "input_ids") for Stage II scoring.
 
 # --------------------------
 # 1. 并行分词模块
 # --------------------------
-def batch_tokenize(texts, tokenizer, add_special_tokens=False):
-    """批量分词单批文本"""
-    try:
-        outputs = tokenizer(
-            texts,
-            add_special_tokens=add_special_tokens,
-            truncation=False,
-            return_attention_mask=False,
-            return_token_type_ids=False
-        )
-        return outputs["input_ids"]
-    except Exception as e:
-        print(f"批量分词出错: {e}")
-        return [[] for _ in range(len(texts))]
-
 def process_chunk(chunk, tokenizer_name):
-    """处理单个数据分片：提取content并批量分词"""
-    # 每个进程单独加载tokenizer（多进程安全）
-    tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
-    if tokenizer.pad_token is None:
-        tokenizer.pad_token = tokenizer.eos_token
-
-    texts = []
-    for line in chunk:
-        try:
-            data = json.loads(line)
-            texts.append(data.get("content", ""))
-        except json.JSONDecodeError:
-            texts.append("")  # 无效行用空字符串替代
-
-    batch_size = 256
+    """复用 Stage I 的原始 token，仅对旧版纯文本记录分词。"""
+    tokenizer = None
     all_tokens = []
-    for i in range(0, len(texts), batch_size):
-        batch_texts = texts[i:i+batch_size]
-        batch_tokens = batch_tokenize(batch_texts, tokenizer)
-        all_tokens.extend(batch_tokens)
-
+    for line in chunk:
+        data = json.loads(line)
+        ids = data.get("input_ids")
+        if ids is None:
+            if tokenizer is None:
+                tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
+            ids = tokenizer.encode(data["content"], add_special_tokens=False)
+        all_tokens.append(ids)
     return all_tokens
 
 def load_chunks_parallel(input_file, tokenizer_name="llm/Meta-Llama-3-8B", num_workers=None):
@@ -160,7 +135,7 @@ def merge_and_shuffle(temp_files, final_output_file, seed=42):
 # --------------------------
 def main():
     parser = argparse.ArgumentParser(description="LAW order-preserving weaving: build the Stage II candidate pool for one domain.")
-    parser.add_argument("--input_file", type=str, required=True, help="Stage I 筛选后的短文档（content 字段）。")
+    parser.add_argument("--input_file", type=str, required=True, help="Stage I 筛选后的短文档（input_ids 或旧版 content 字段）。")
     parser.add_argument("--output_file", type=str, required=True, help="Stage II 候选池 W 的输出路径。")
     parser.add_argument("--domain", type=str, required=True, help="arxiv / code，用于 data_id 前缀。")
     parser.add_argument("--tokenizer_name", type=str, default="llm/Meta-Llama-3-8B", help="训练模型的分词器。")

@@ -129,6 +129,7 @@ def main():
             print(result.stderr)
     except subprocess.CalledProcessError as e:
         print("Error output:", e.stderr)
+        raise
 
     save_file = args.save_dir / args.task / f"{args.subset}.jsonl"
     print(f"Prepare {args.task} with lines: {args.num_samples} to {save_file}")

@@ -44,6 +44,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--data_dir", type=str, required=True, help='path to the prediction jsonl files')
 parser.add_argument("--benchmark", type=str, default='synthetic', help='Options: [synthetic]')
 parser.add_argument("--verbose", type=int, default=0, help='how many lines you want to display.')
+parser.add_argument("--expected_samples", type=int, help="Require a complete unsharded prediction file for every task")
 args = parser.parse_args()
 
 
@@ -67,6 +68,10 @@ def get_pred_and_ref(
     metadata_field: str = 'others',
 ):
     lines = read_manifest(predictions_file)
+    expected = args.expected_samples
+    if expected is not None:
+        if len(lines) != expected or {row['index'] for row in lines} != set(range(expected)):
+            raise ValueError(f"{predictions_file} must contain each index from 0 to {expected - 1} exactly once.")
 
     inputs = []
     predicts = []
@@ -78,7 +83,7 @@ def get_pred_and_ref(
         predict = line[prediction_field]
         predict = postprocess_pred(predict, task_config)
         reference = line.get(references_field, [line.get('output', '')])
-        index = line[metadata_field].get('id', line['index'])
+        index = line.get(metadata_field, {}).get('id', line['index'])
         
         inputs.append(input)
         predicts.append(predict)
@@ -185,8 +190,9 @@ def main():
 
     print(f"Total tasks: {list(TASKS.keys())}")
 
-    # Aggregate all prediction files
-    aggregate_chunk(args.data_dir)
+    # LAW writes complete task files; old shards must not replace them.
+    if args.expected_samples is None:
+        aggregate_chunk(args.data_dir)
 
     # Get scores and nulls
     jsonl_files = [file for file in os.listdir(args.data_dir) if Path(file).suffix == '.jsonl']
@@ -197,6 +203,8 @@ def main():
     for task, config in TASKS.items():
 
         if f'{task}.jsonl' not in jsonl_files:
+            if args.expected_samples is not None:
+                raise FileNotFoundError(os.path.join(args.data_dir, f'{task}.jsonl'))
             print(f'Prediction file {task}.jsonl is not found.')
             continue
 

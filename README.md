@@ -19,10 +19,14 @@ Generated data are written to `data/` and checkpoints to `ckpts/`.
 
 ## Installation
 
+Use Linux with Bash 4.3 or newer. Install a CUDA build of PyTorch for your system before building FlashAttention.
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install transformers==4.43.3 torch accelerate deepspeed datasets flash-attn jsonlines
+pip install torch==2.4.1 'numpy<2' packaging ninja
+pip install transformers==4.43.3 accelerate==0.33.0 datasets==2.21.0 deepspeed peft==0.12.0 wandb jsonlines sentencepiece protobuf
+pip install 'flash-attn>=2,<3' --no-build-isolation
 ```
 
 Place the models under `llm/` (`llm/Meta-Llama-3-8B` and `llm/Llama-3.1-70B`).
@@ -58,11 +62,23 @@ To train directly on the released data:
 bash continuous_finetuning/finetune_ntk_main.sh 42
 ```
 
-Evaluate on LongBench (put the LongBench v1 `*.jsonl` files in `longbench/data/`) and RULER:
+For the three-seed evaluation, run the following commands from the repository root with all three checkpoints available. Put the 16 English LongBench v1 `*.jsonl` files in `longbench/data/`. RULER also needs `wget` to download the QA data.
 
 ```bash
-cd longbench && bash scripts/eval_law.sh
-cd ruler && for s in 42 43 44; do bash run.sh llama3-8b-law-ntk-64k-seed$s synthetic; done && bash eval.sh
+pip install jieba fuzzywuzzy rouge
+(cd longbench && bash scripts/eval_law.sh)
+
+pip install 'nemo_toolkit[asr]' nltk wonderwords scipy pyyaml pandas requests tenacity html2text beautifulsoup4
+python -m nltk.downloader punkt punkt_tab
+(
+    set -e
+    cd ruler
+    (cd data/synthetic/json && python download_paulgraham_essay.py && bash -e download_qa_dataset.sh)
+    for s in 42 43 44; do
+        bash run.sh "llama3-8b-law-ntk-64k-seed$s" synthetic
+    done
+    bash eval.sh
+)
 ```
 
-Both selection stages use a frozen LLaMA-3.1 70B (first decoder layer) and retain 50% of the candidates. Reported numbers are means over three seeds.
+Both selection stages use a frozen LLaMA-3.1 70B (first decoder layer) and retain 50% of the candidates. RULER regenerates predictions on each run and requires 500 samples per task and length. It averages the 13 tasks per length, then the five lengths. Reported numbers are means over three seeds.

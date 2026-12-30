@@ -15,6 +15,7 @@
 
 # container: docker.io/cphsieh/ruler:0.1.0
 # bash run.sh MODEL_NAME BENCHMARK_NAME
+set -e
 
 if [ $# -ne 2 ]; then
     echo "Usage: $0 <model_name> $1 <benchmark_name>"
@@ -94,6 +95,7 @@ for MAX_SEQ_LENGTH in "${SEQ_LENGTHS[@]}"; do
             ${REMOVE_NEWLINE_TAB}
 
         python pred/call_api.py \
+            --overwrite \
             --data_dir ${DATA_DIR} \
             --save_dir ${PRED_DIR} \
             --benchmark ${BENCHMARK} \

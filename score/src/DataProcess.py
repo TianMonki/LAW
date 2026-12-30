@@ -50,7 +50,9 @@ class SlideWindow:
 
         remaining_length = right - left
 
-        if 1 * window_size < remaining_length <= 2 * window_size:
+        if remaining_length == window_size:
+            segments.append(data[left:right])
+        elif window_size < remaining_length <= 2 * window_size:
             #if middle length is bettween window_size and 2 * window_size 
             segments.append(data[left:left + window_size])
             segments.append(data[right - window_size:right])
@@ -88,16 +90,15 @@ class SlideWindow:
                 continue
             text = json_data.get('text', '')
             # print(text[0:10])
-            token_ids = self.llm_tokenizer.encode(text)
+            token_ids = self.llm_tokenizer.encode(text, add_special_tokens=False)
             
             # if len(token_ids) >= 32767:
             #     processed_data.append({"content": text})
 
-            token_ids = token_ids[1:]
             results = self.sliding_window_sample(token_ids, self.window_size)
             data_segments = self.llm_tokenizer.batch_decode(results)
-            for data_item in data_segments:
-                data_dict = {"content": data_item}
+            for data_item, segment_ids in zip(data_segments, results):
+                data_dict = {"content": data_item, "input_ids": segment_ids}
                 processed_data.append(data_dict)
 
         return processed_data
